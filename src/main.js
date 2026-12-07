@@ -50,11 +50,12 @@ function updatePointerWorld(clientX, clientY) {
   pointerWorld.y = camera.position.y + ndcY * camera.top;
 }
 
-// 6. Drag & Keyboard Input
+// 6. Drag, Click-to-Move & Keyboard Input
 const input = { left: false, right: false };
 let isDragging = false;
 let dragOffsetX = 0;
-const hitRadius = 0.45; // slightly larger than the 0.225 half-size for easy touch/clicks
+let targetX = null; // world X position the player walks toward when you click the line
+const hitRadius = 0.45;
 const halfLimit = lineWidth / 2 - 0.25;
 
 window.addEventListener('keydown', (e) => {
@@ -75,10 +76,14 @@ window.addEventListener('pointerdown', (e) => {
 
   if (hitX && hitY) {
     isDragging = true;
+    targetX = null;
     dragOffsetX = player.position.x - pointerWorld.x;
     player.scale.set(1.2, 1.2, 1);
     player.material.color.setHex(0x7dd3fc);
     document.body.style.cursor = 'grabbing';
+  } else {
+    // Clicked away from the rectangle: set a target on that side of the line
+    targetX = Math.max(-halfLimit, Math.min(halfLimit, pointerWorld.x));
   }
 });
 
@@ -130,7 +135,21 @@ function animate(currentTime) {
     if (input.left) direction -= 1;
     if (input.right) direction += 1;
 
-    player.position.x += direction * moveSpeed * dt;
+    if (direction !== 0) {
+      targetX = null; // keyboard takes over immediately
+      player.position.x += direction * moveSpeed * dt;
+    } else if (targetX !== null) {
+      const diff = targetX - player.position.x;
+      const step = moveSpeed * dt;
+
+      if (Math.abs(diff) <= step) {
+        player.position.x = targetX;
+        targetX = null;
+      } else {
+        player.position.x += Math.sign(diff) * step;
+      }
+    }
+
     player.position.x = Math.max(-halfLimit, Math.min(halfLimit, player.position.x));
   }
 
