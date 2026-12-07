@@ -40,8 +40,22 @@ const player = new THREE.Mesh(playerGeometry, playerMaterial);
 player.position.z = 0.01;
 scene.add(player);
 
-// 5. Input State (Keyboard + Touch/Mouse)
+// 5. Screen-to-World Converter (reuses one object to avoid memory garbage)
+const pointerWorld = { x: 0, y: 0 };
+
+function updatePointerWorld(clientX, clientY) {
+  const ndcX = (clientX / window.innerWidth) * 2 - 1;
+  const ndcY = -(clientY / window.innerHeight) * 2 + 1;
+  pointerWorld.x = camera.position.x + ndcX * camera.right;
+  pointerWorld.y = camera.position.y + ndcY * camera.top;
+}
+
+// 6. Drag & Keyboard Input
 const input = { left: false, right: false };
+let isDragging = false;
+let dragOffsetX = 0;
+const hitRadius = 0.45; // slightly larger than the 0.225 half-size for easy touch/clicks
+const halfLimit = lineWidth / 2 - 0.25;
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') input.left = true;
@@ -54,25 +68,44 @@ window.addEventListener('keyup', (e) => {
 });
 
 window.addEventListener('pointerdown', (e) => {
-  if (e.clientX < window.innerWidth / 2) {
-    input.left = true;
-    input.right = false;
-  } else {
-    input.right = true;
-    input.left = false;
+  updatePointerWorld(e.clientX, e.clientY);
+
+  const hitX = Math.abs(pointerWorld.x - player.position.x) <= hitRadius;
+  const hitY = Math.abs(pointerWorld.y - player.position.y) <= hitRadius;
+
+  if (hitX && hitY) {
+    isDragging = true;
+    dragOffsetX = player.position.x - pointerWorld.x;
+    player.scale.set(1.2, 1.2, 1);
+    player.material.color.setHex(0x7dd3fc);
+    document.body.style.cursor = 'grabbing';
   }
 });
 
-function clearPointerInput() {
+window.addEventListener('pointermove', (e) => {
+  if (!isDragging) return;
+
+  updatePointerWorld(e.clientX, e.clientY);
+  const nextX = pointerWorld.x + dragOffsetX;
+  player.position.x = Math.max(-halfLimit, Math.min(halfLimit, nextX));
+});
+
+function stopInteraction() {
   input.left = false;
   input.right = false;
+
+  if (!isDragging) return;
+  isDragging = false;
+  player.scale.set(1, 1, 1);
+  player.material.color.setHex(0x38bdf8);
+  document.body.style.cursor = 'default';
 }
 
-window.addEventListener('pointerup', clearPointerInput);
-window.addEventListener('pointercancel', clearPointerInput);
-window.addEventListener('blur', clearPointerInput);
+window.addEventListener('pointerup', stopInteraction);
+window.addEventListener('pointercancel', stopInteraction);
+window.addEventListener('blur', stopInteraction);
 
-// 6. Resize Handler
+// 7. Resize Handler
 window.addEventListener('resize', () => {
   const newAspect = window.innerWidth / window.innerHeight;
   camera.left = (-viewHeight * newAspect) / 2;
@@ -81,10 +114,9 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// 7. Game Loop
+// 8. Game Loop
 let lastTime = 0;
 const moveSpeed = 4;
-const halfLimit = lineWidth / 2 - 0.25;
 
 function animate(currentTime) {
   requestAnimationFrame(animate);
@@ -93,15 +125,15 @@ function animate(currentTime) {
   const dt = Math.min((currentTime - lastTime) / 1000, 0.1);
   lastTime = currentTime;
 
-  // Move along the 1D X-axis only
-  let direction = 0;
-  if (input.left) direction -= 1;
-  if (input.right) direction += 1;
+  if (!isDragging) {
+    let direction = 0;
+    if (input.left) direction -= 1;
+    if (input.right) direction += 1;
 
-  player.position.x += direction * moveSpeed * dt;
-  player.position.x = Math.max(-halfLimit, Math.min(halfLimit, player.position.x));
+    player.position.x += direction * moveSpeed * dt;
+    player.position.x = Math.max(-halfLimit, Math.min(halfLimit, player.position.x));
+  }
 
-  // Smoothly follow the player (so narrow portrait phones never lose sight of you)
   const followFactor = 1 - Math.exp(-8 * dt);
   camera.position.x += (player.position.x - camera.position.x) * followFactor;
 
